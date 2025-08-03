@@ -1,0 +1,306 @@
+{
+  "name": "GA Report",
+  "nodes": [
+    {
+      "parameters": {
+        "propertyId": {
+          "__rl": true,
+          "value": "={{ $json.id }}",
+          "mode": "id"
+        },
+        "metricsGA4": {
+          "metricValues": [
+            {
+              "listName": "sessions"
+            },
+            {},
+            {
+              "listName": "userEngagementDuration"
+            },
+            {
+              "listName": "other",
+              "name": "newUsers"
+            },
+            {
+              "listName": "other",
+              "name": "bounceRate"
+            }
+          ]
+        },
+        "dimensionsGA4": {
+          "dimensionValues": [
+            {}
+          ]
+        },
+        "additionalFields": {}
+      },
+      "id": "a40fd435-3036-4cd6-ae95-cfbcb1f94639",
+      "name": "Google Analytics 4 - Report",
+      "type": "n8n-nodes-base.googleAnalytics",
+      "typeVersion": 2,
+      "position": [
+        420,
+        -140
+      ],
+      "credentials": {
+        "googleAnalyticsOAuth2": {
+          "id": "YOUR_GA_CREDENTIAL_ID",
+          "name": "Google Analytics account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const analyticsData = $input.all().map(item => item.json);\n\nlet totalSessions = 0;\nlet totalUsers = 0;\nlet totalNewUsers = 0;\nlet totalEngagementDuration = 0;\nlet totalBounceRate = 0;\nlet days = 0;\n\nanalyticsData.forEach(dayData => {\n  totalSessions += parseInt(dayData.sessions || 0);\n  totalUsers += parseInt(dayData.totalUsers || 0);\n  totalNewUsers += parseInt(dayData.newUsers || 0);\n  totalEngagementDuration += parseInt(dayData.userEngagementDuration || 0);\n  totalBounceRate += parseFloat(dayData.bounceRate || 0);\n  days++;\n});\n\nconst avgBounceRate = days > 0 ? ((totalBounceRate / days) * 100).toFixed(1) : \"0\";\nconst avgEngagementPerSession = totalSessions > 0 ? Math.round(totalEngagementDuration / totalSessions) : \"0\";\nconst newUserPercentage = totalUsers > 0 ? ((totalNewUsers / totalUsers) * 100).toFixed(1) : \"0\";\nconst avgSessionsPerDay = days > 0 ? (totalSessions / days).toFixed(1) : \"0\";\n\nconst formatDuration = (seconds) => {\n  if (seconds < 60) return `${seconds}s`;\n  const mins = Math.floor(seconds / 60);\n  const secs = seconds % 60;\n  return secs > 0 ? `${mins}m ${secs}s` : `${mins}m`;\n};\n\nconst sortedBySessions = [...analyticsData].sort((a, b) => parseInt(b.sessions) - parseInt(a.sessions));\nconst bestDay = sortedBySessions[0];\n\nconst formatDate = (dateStr) => {\n  const year = dateStr.substring(0, 4);\n  const month = dateStr.substring(4, 6);\n  const day = dateStr.substring(6, 8);\n  const date = new Date(year, month - 1, day);\n  return date.toLocaleDateString('en-US', { \n    weekday: 'short', \n    month: 'short', \n    day: 'numeric' \n  });\n};\n\nlet message = `📊 *${$('Loop Over Websites').first().json.name} Weekly Report*\\n\\n`;\n\nmessage += `📈 *Weekly Summary (${formatDate(analyticsData[analyticsData.length-1].date)} - ${formatDate(analyticsData[0].date)})*\\n`;\nmessage += `• Total Sessions: ${totalSessions.toLocaleString()}\\n`;\nmessage += `• Total Users: ${totalUsers.toLocaleString()}\\n`;\nmessage += `• New Users: ${totalNewUsers.toLocaleString()} (${newUserPercentage}%)\\n`;\nmessage += `• Avg. Bounce Rate: ${avgBounceRate}%\\n`;\nmessage += `• Avg. Engagement: ${formatDuration(avgEngagementPerSession)} per session\\n`;\nmessage += `• Daily Average: ${avgSessionsPerDay} sessions\\n\\n`;\n\nmessage += `🏆 *Performance Highlights*\\n`;\nmessage += `• Best Day: ${formatDate(bestDay.date)} - ${bestDay.sessions} sessions\\n`;\nmessage += `• Lowest Bounce: ${formatDate(analyticsData.find(d => parseFloat(d.bounceRate) === Math.min(...analyticsData.map(d => parseFloat(d.bounceRate || 1)))).date)} - ${(Math.min(...analyticsData.map(d => parseFloat(d.bounceRate || 1))) * 100).toFixed(1)}%\\n\\n`;\n\nmessage += `📅 *Daily Breakdown*\\n`;\nanalyticsData\n  .sort((a, b) => a.date.localeCompare(b.date)) // Sort chronologically\n  .forEach(dayData => {\n    const date = formatDate(dayData.date);\n    const sessions = parseInt(dayData.sessions || 0);\n    const users = parseInt(dayData.totalUsers || 0);\n    const bounceRate = (parseFloat(dayData.bounceRate || 0) * 100).toFixed(1);\n    const engagement = parseInt(dayData.userEngagementDuration || 0);\n    \n    // Add emoji indicators\n    let indicator = '';\n    if (sessions >= parseInt(avgSessionsPerDay) * 1.2) indicator = ' 🔥';\n    else if (sessions <= parseInt(avgSessionsPerDay) * 0.8) indicator = ' 📉';\n    else indicator = ' ✅';\n    \n    message += `${date}${indicator}\\n`;\n    message += `  └ ${sessions} sessions • ${users} users • ${bounceRate}% bounce`;\n    if (engagement > 0) {\n      message += ` • ${formatDuration(engagement)} engagement`;\n    }\n    message += `\\n`;\n  });\n\nconst recentDays = analyticsData.slice(0, 3); // Last 3 days\nconst earlierDays = analyticsData.slice(-3); // First 3 days\nconst recentAvg = recentDays.reduce((sum, d) => sum + parseInt(d.sessions || 0), 0) / recentDays.length;\nconst earlierAvg = earlierDays.reduce((sum, d) => sum + parseInt(d.sessions || 0), 0) / earlierDays.length;\nconst trend = recentAvg > earlierAvg ? '📈 Trending up' : recentAvg < earlierAvg ? '📉 Trending down' : '➡️ Stable';\n\nmessage += `\\n🔍 *Trend Analysis*\\n`;\nmessage += `${trend} (${((recentAvg - earlierAvg) / earlierAvg * 100).toFixed(1)}% vs earlier period)\\n\\n`;\n\nmessage += `💡 *Quick Insights*\\n`;\n\nif (parseFloat(newUserPercentage) > 80) {\n  message += `• High new user acquisition (${newUserPercentage}%)\\n`;\n}\n\nif (parseFloat(avgBounceRate) > 70) {\n  message += `• Consider improving page engagement (${avgBounceRate}% bounce rate)\\n`;\n} else if (parseFloat(avgBounceRate) < 40) {\n  message += `• Excellent user engagement (${avgBounceRate}% bounce rate)\\n`;\n}\n\nif (totalEngagementDuration / totalSessions > 120) {\n  message += `• Strong content engagement (${formatDuration(avgEngagementPerSession)} avg)\\n`;\n}\n\nconst now = new Date();\n\nmessage += `\\n_Report generated on ${now.toLocaleDateString()} at ${now.toLocaleTimeString()}_`;\n\nreturn [{\n  json: {\n    message: message,\n    summary: {\n      totalSessions,\n      totalUsers,\n      totalNewUsers,\n      avgBounceRate: parseFloat(avgBounceRate),\n      avgEngagementPerSession,\n      trend: recentAvg > earlierAvg ? 'up' : recentAvg < earlierAvg ? 'down' : 'stable',\n      trendPercentage: ((recentAvg - earlierAvg) / earlierAvg * 100).toFixed(1)\n    }\n  }\n}];"
+      },
+      "id": "c31ccf89-e811-4dd2-a20d-8c9d235b2477",
+      "name": "Format Data for Slack",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        640,
+        -140
+      ]
+    },
+    {
+      "parameters": {
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "value": "YOUR_CHANNEL_ID",
+          "mode": "list",
+          "cachedResultName": "automation-notifications"
+        },
+        "text": "={{ $('Format Data for Slack').item.json.message }}",
+        "otherOptions": {
+          "mrkdwn": true
+        }
+      },
+      "id": "052c111f-1382-4e73-a7f5-dc84bafb3351",
+      "name": "Send to Slack",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.1,
+      "position": [
+        840,
+        -140
+      ],
+      "webhookId": "4beef135-0b1b-49f3-bf2d-750a7f3364b8",
+      "credentials": {
+        "slackApi": {
+          "id": "YOUR_SLACK_CREDENTIAL_ID",
+          "name": "Slack account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "368b4411-ce17-432f-b9c2-3fdd04b09b03",
+              "name": "websites",
+              "value": "[{\"id\": 1,\"name\":\"mywebsite.com\"},{\"id\": 2,\"name\": \"mysecondwebsite.io\"}]",
+              "type": "array"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        -240,
+        -160
+      ],
+      "id": "7b10b80f-6569-4d46-9b4c-39cb5fb33a7c",
+      "name": "Sources",
+      "alwaysOutputData": false,
+      "executeOnce": false
+    },
+    {
+      "parameters": {
+        "fieldToSplitOut": "websites",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.splitOut",
+      "typeVersion": 1,
+      "position": [
+        -80,
+        -160
+      ],
+      "id": "0ef193d7-8665-44c2-8864-cd6c7a3166a1",
+      "name": "Split Out",
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "batchSize": "=1",
+        "options": {
+          "reset": false
+        }
+      },
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        160,
+        -160
+      ],
+      "id": "8b5af0b2-28b3-44c3-9dc5-5378295cc02c",
+      "name": "Loop Over Websites",
+      "alwaysOutputData": false,
+      "executeOnce": false,
+      "retryOnFail": false,
+      "notesInFlow": false
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "weeks",
+              "triggerAtDay": [
+                1
+              ],
+              "triggerAtHour": 10
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        -660,
+        -40
+      ],
+      "id": "bb06cfde-c77f-487e-89cd-81466ae68566",
+      "name": "Execute Each Week on Monday 10am"
+    },
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        -660,
+        -240
+      ],
+      "id": "3a0cba8b-5096-4879-bf7b-0bd7a0ebd616",
+      "name": "Manual Execution"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Format Data for Slack": {
+      "main": [
+        [
+          {
+            "node": "Send to Slack",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Analytics 4 - Traffic Overview": {
+      "main": [
+        [
+          {
+            "node": "Format Data for Slack",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sources": {
+      "main": [
+        [
+          {
+            "node": "Split Out",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send to Slack": {
+      "main": [
+        [
+          {
+            "node": "Loop Over Websites",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Split Out": {
+      "main": [
+        [
+          {
+            "node": "Loop Over Websites",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Loop Over Websites": {
+      "main": [
+        [],
+        [
+          {
+            "node": "Google Analytics 4 - Traffic Overview",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Execute Each Week on Monday 10am": {
+      "main": [
+        [
+          {
+            "node": "Sources",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Manual Execution": {
+      "main": [
+        [
+          {
+            "node": "Sources",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "a3eda56a-e468-4fe3-ada6-dc750d156336",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "8bcff7e98ed7e3e9556757300ee1219eb89b9dfc391df48d858b7153ba9e0e53"
+  },
+  "id": "DGOTL40GZVrkCB0q",
+  "tags": [
+    {
+      "name": "analytics",
+      "id": "gdZbMxJ5i2TwuE0w",
+      "createdAt": "2025-08-02T16:43:16.741Z",
+      "updatedAt": "2025-08-02T16:43:16.741Z"
+    },
+    {
+      "name": "slack",
+      "id": "q0ozMwEcWd9hhKXd",
+      "createdAt": "2025-08-02T16:43:16.741Z",
+      "updatedAt": "2025-08-02T16:43:16.741Z"
+    }
+  ]
+}
